@@ -237,7 +237,7 @@ impl Truss {
         Ok(result)
     }
 
-    /// Export .trs text with a comment containing native settings. TrussMe 0.1 ignores that
+    /// Export .trs text with a comment containing native settings. `TrussMe` 0.1 ignores that
     /// comment: use `to_trussme_json` when validating a strict Python-compatible export.
     /// # Errors
     /// Requires a complete model and whitespace-free material names/source references.
