@@ -163,8 +163,8 @@ impl Truss {
             ((f64::from(options.width) - 120.0) / dx).min((f64::from(options.height) - 160.0) / dy);
         let project = |p: nalgebra::Vector3<f64>| {
             (
-                (p[ax] - (xmin + xmax) * 0.5) * scale + f64::from(options.width) * 0.5,
-                -(p[ay] - (ymin + ymax) * 0.5) * scale + f64::from(options.height) * 0.5,
+                (p[ax] - xmin.midpoint(xmax)) * scale + f64::from(options.width) * 0.5,
+                -(p[ay] - ymin.midpoint(ymax)) * scale + f64::from(options.height) * 0.5,
             )
         };
         let mut svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\"><title>Truss design and directional buckling</title><rect width=\"100%\" height=\"100%\" fill=\"white\"/><g font-family=\"sans-serif\" font-size=\"14\"><text x=\"24\" y=\"28\">Truss: {:?}–{:?} projection · gravity {:?} m/s²</text>",options.width,options.height,options.width,options.height,options.axes[0],options.axes[1],self.gravity);
@@ -192,7 +192,7 @@ impl Truss {
             }
             if options.show_buckling && force.is_some_and(|f| f < 0.0) {
                 if let Some(mode) = self.member_governing_buckling(id) {
-                    let (x, y) = ((x1 + x2) * 0.5, (y1 + y2) * 0.5);
+                    let (x, y) = (x1.midpoint(x2), y1.midpoint(y2));
                     let (vx, vy) = (mode.direction[ax], -mode.direction[ay]);
                     let norm = vx.hypot(vy);
                     if norm < 1e-8 {
