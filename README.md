@@ -1,92 +1,142 @@
-[![Crates.io](https://img.shields.io/crates/v/trussx.svg)](https://crates.io/crates/trussx)
-[![docs.rs](https://docs.rs/trussx/badge.svg)](https://docs.rs/trussx)
-
 # trussx
 
-Utilities for building and analysing pin-jointed truss structures. The crate provides a
-small, strongly-typed API for creating joints and members, applying loads and supports,
-and running a linear elastic analysis in three dimensions.
+Rust tools for constructing, analyzing, and designing pin-jointed trusses in 3D.
+Version 0.3 adds the main [TrussMe](https://github.com/cmccomb/TrussMe)
+workflows with explicit directional buckling and self-weight.
 
-## Installation
-
-Add the dependency to your `Cargo.toml`:
-
-```toml
-[dependencies]
-trussx = "0.2"
-```
-
-## Usage
+Requires **Rust 1.87 or newer**. Install with `cargo add trussx@0.3`. The `0.3`
+series deliberately changes the `0.2` behavior described below. See
+[CHANGELOG.md](CHANGELOG.md) and [RELEASING.md](RELEASING.md).
 
 ```rust
-use trussx::{force, point, Truss};
+use trussx::{force, point, Axis, Truss};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Create a new truss structure
-    let mut truss = Truss::new();
-
-    // Define joints
-    let a = truss.add_joint(point(0.0, 0.0, 0.0));
-    let b = truss.add_joint(point(1.0, 0.0, 0.0));
-
-    // Apply supports and loads
-    truss.set_support(a, [true, true, true])?;
-    truss.set_support(b, [false, true, true])?;
-    truss.set_load(b, force(-1000.0, 0.0, 0.0))?;
-
-    // Define member between joints
-    let ab = truss.add_member(a, b);
-
-    // Member properties must be strictly positive to represent a physical bar.
-    truss.set_member_properties(ab, 0.01, 200.0e9)?;
-
-    // Run the analysis and unwrap the result
+    let mut truss = Truss::new(); // Includes standard gravity along -Y.
+    let pin = truss.add_pinned_joint(point(0.0, 0.0, 0.0));
+    let apex = truss.add_joint(point(2.5, 2.5, 0.0));
+    let roller = truss.add_roller_joint(point(5.0, 0.0, 0.0), Axis::Y);
+    for (a, b) in [(pin, apex), (pin, roller), (roller, apex)] {
+        truss.add_default_member(a, b)?; // A36 steel, pipe r=0.02 m, t=0.002 m.
+    }
+    truss.add_out_of_plane_support(Axis::Z);
+    truss.set_load(apex, force(0.0, -10_000.0, 0.0))?;
     truss.evaluate()?;
-
-    // Retrieve and print the displacement at joint B
-    let displacement = truss.joint_displacement(b).unwrap();
-    println!("ux = {:.3e} m", displacement.x);
+    println!("Mass: {:?} kg; safety: {:?}", truss.mass(), truss.factor_of_safety());
     Ok(())
 }
 ```
 
-Both the cross-sectional area and elastic modulus must be strictly positive. The library
-rejects zero or negative inputs with a descriptive
-[`TrussEditError`](https://docs.rs/trussx/latest/trussx/enum.TrussEditError.html) so incorrect
-data is surfaced before attempting an analysis.
+## Design capabilities
 
-## Testing
+- Seven named materials with provenance, or validated custom material records.
+- Pipe, circular bar, solid rectangle (`Square`), hollow rectangle (`Box`), and
+  custom area/principal-inertia sections. Dimensions use SI units.
+- Pinned, roller, slotted, and out-of-plane supports; loads, joint movement,
+  topology editing, self-weight, displacements, forces, stresses, and reactions.
+- Total mass, maximum displacement, yielding safety, and two transverse Euler
+  buckling modes for each member.
+- Native JSON and `.trs` exchange, with checked export to TrussMe JSON.
+- Markdown reports and SVG projections with force colors, deformed geometry,
+  and governing buckling directions.
+- Solver-independent joint/section design variables, bounds, candidate generation,
+  mass objectives, and explicit directional buckling/design constraints.
 
-The project includes unit tests that validate the analysis results for a simple bar in
-tension and ensure meaningful error reporting when required data is missing. Run the
-full suite with:
+See [PARITY.md](PARITY.md) for the mapping, numerical evidence, and differences.
 
-```bash
+## Buckling is a directional design check
+
+Configure each member before analysis, then inspect both modes:
+
+```rust,ignore
+truss.set_member_buckling(member, BucklingSettings {
+    transverse_reference: Some([0.0, 0.0, 1.0]),
+    effective_length_factors: [1.0, 0.4],
+})?;
+truss.evaluate()?;
+let modes = truss.member_buckling_modes(member).unwrap();
+let governing = truss.member_governing_buckling(member).unwrap();
+let checks = Goals::default().evaluate(&truss)?;
+```
+
+The first direction is the transverse reference projected perpendicular to the
+member; the second is the member direction crossed with the first. For a rectangle,
+the first deflection direction corresponds to its height, with inertia `w h³ / 12`.
+If no reference is specified, the least-aligned global axis supplies one. Specify
+the reference explicitly when a rectangle's physical orientation matters.
+
+Each mode reports global deflection direction, inertia, effective length `K L`,
+critical compressive load `π² E I / (K L)²`, and factor of safety. The lower
+critical load governs. Equal critical loads mean the governing direction is not
+unique; the first mode is returned deterministically. K defaults to 1 in both
+directions. Different K values represent caller-supplied bracing/end-condition
+assumptions; they do not insert braces, their mass, or stiffness into the model.
+Planar nodal restraints do not automatically suppress out-of-plane member buckling.
+
+This is a small-displacement axial solver with Euler member capacity checks. It
+does not solve a geometric-stiffness eigenproblem or model local/torsional buckling,
+imperfections, nonlinear response, or post-buckling deformation. SVG direction
+marks indicate capacity directions, not eigenmode shapes.
+
+## Self-weight and migration from 0.2
+
+**Self-weight is now on by default**, as it already is in TrussMe. Every member's
+mass contributes half its weight to each endpoint, using `[0, -9.80665, 0]` m/s².
+`set_gravity([0.0; 3])` explicitly disables it; other finite vectors are supported.
+
+Older code using only `add_member` and `set_member_properties(area, E)` must either
+assign material/section data with `set_member_design` or explicitly disable gravity.
+Missing density produces `AnalysisError::MissingDensity`; it is never silently
+treated as zero. `set_member_properties` clears material/section metadata so it
+cannot become inconsistent with the supplied area/modulus.
+
+All analysis-result getters return `None` before successful analysis and after
+edits. No-load safety is `Some(f64::INFINITY)`; incomplete properties give `None`.
+Unknown/invalid edits return errors and leave previous valid results intact.
+The legacy unchecked `add_member` requires valid endpoint indices; use
+`add_designed_member` for checked construction. Petgraph removals can renumber
+other identifiers; reacquire IDs through `joints()`/`members()` after removals.
+
+## File exchange
+
+`to_json`/`from_json` and `to_trs`/`from_trs` work on strings; `read_json`,
+`write_json`, `read_trs`, and `write_trs` use explicit paths. Export requires
+complete material/section data and unique, consistent material names.
+Custom sections round-trip in native files, but cannot be read by TrussMe 0.1.
+
+Native files preserve gravity, section orientation, and K values in `trussx`
+metadata (a comment in `.trs`). **TrussMe 0.1 ignores this metadata.** Use
+`to_trussme_json()` for a checked export that rejects unrepresentable assumptions.
+Importing an original TrussMe file selects its standard gravity and legacy
+strong-axis scalar convention. `set_buckling_axis(BucklingAxis::Weak)` selects
+the lower directional critical load. `Truss::new()` uses this governing check;
+`Truss::trussme_compatible()` explicitly chooses TrussMe 0.1's scalar convention.
+`Goals` and reports always check both directions, even in compatibility mode.
+
+## Optimization and reports
+
+`OptimizationProblem::new(&truss, goals, optimize_joints, member_mode)` provides
+`initial_vector()`, `bounds()`, `generate(x)`, `objective(x)`, and `evaluate(x)`.
+Only unloaded free joints move, excluding a planar support direction. Scaled
+member variables are radius/width values that preserve section proportions;
+full variables expose each dimension. Custom sections require caller-defined
+sizing logic. Invalid candidate geometry, walls, or singular structures return
+errors for the optimizer to handle; no optimizer backend is imposed.
+
+Constraint residuals are dimensionless and feasible at `<= 0`. They check two
+buckling directions and yielding for each member, then maximum displacement and
+mass. Unlike TrussMe 0.1's helpers, maximum mass is enforced and loaded joints are
+recognized componentwise even when their force components sum to zero.
+
+`report_markdown(&goals)` analyzes the model and reports design checks and member/
+joint results. `to_svg(SvgOptions)` generates an orthographic projection; request
+XY, XZ, or YZ and a displacement amplification. SVG needs current analysis for
+deformation overlays. Basic geometry can be drawn before analysis.
+
+```sh
+cargo run --example design_workflow
+cargo run --example directional_buckling -- target/design-demo
 cargo test
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
 ```
-
-### Member safety factors
-
-Assign a yield strength to each member with `set_member_yield_strength` to enable factor of
-safety calculations. During `Truss::evaluate` the library compares the absolute yield
-strength to the absolute axial stress for each analysed member and stores the ratio. You can
-read the value back with `member_factor_of_safety`.
-
-`member_factor_of_safety` returns `None` when:
-
-- No yield strength has been assigned to the member.
-- The structure has not been analysed since the last modification.
-- The computed axial stress is effectively zero (no meaningful demand).
-- The resulting ratio is not a finite floating-point number.
-
-The repository includes an executable example that demonstrates the workflow
-end-to-end:
-
-```bash
-cargo run --example factor_of_safety
-```
-
-See [`examples/factor_of_safety.rs`](examples/factor_of_safety.rs) for the full
-source. The integration tests under [`tests/`](tests/) mirror the same
-cantilever scenario to provide executable documentation for the API without
-requiring a standalone CLI.

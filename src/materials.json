@@ -1,0 +1,51 @@
+[
+  {
+    "name": "A36_Steel",
+    "density": 7850.0,
+    "elastic_modulus": 200000000000,
+    "yield_strength": 250000000,
+    "source": "https://en.wikipedia.org/wiki/A36_steel"
+  },
+  {
+    "name": "A992_Steel",
+    "density": 7850.0,
+    "elastic_modulus": 200000000000,
+    "yield_strength": 345000000,
+    "source": "https://en.wikipedia.org/wiki/ASTM_A992"
+  },
+  {
+    "name": "6061_T6_Aluminum",
+    "density": 2700.0,
+    "elastic_modulus": 68900000000.0,
+    "yield_strength": 276000000,
+    "source": "https://en.wikipedia.org/wiki/6061_aluminium_alloy"
+  },
+  {
+    "name": "7075_T6_Aluminum",
+    "density": 2810.0,
+    "elastic_modulus": 71700000000.0,
+    "yield_strength": 503000000,
+    "source": "https://en.wikipedia.org/wiki/7075_aluminium_alloy"
+  },
+  {
+    "name": "2024_T3_Aluminum",
+    "density": 2780.0,
+    "elastic_modulus": 73100000000.0,
+    "yield_strength": 324000000,
+    "source": "https://en.wikipedia.org/wiki/2024_aluminium_alloy"
+  },
+  {
+    "name": "304_Stainless_Steel",
+    "density": 8000.0,
+    "elastic_modulus": 193000000000,
+    "yield_strength": 215000000,
+    "source": "https://en.wikipedia.org/wiki/SAE_304_stainless_steel"
+  },
+  {
+    "name": "Ti_6Al_4V_Titanium",
+    "density": 4430.0,
+    "elastic_modulus": 113800000000.0,
+    "yield_strength": 880000000,
+    "source": "https://en.wikipedia.org/wiki/Ti-6Al-4V"
+  }
+]

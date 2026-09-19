@@ -7,6 +7,12 @@ use petgraph::graph::{EdgeIndex, Graph, NodeIndex};
 
 use crate::errors::{AnalysisError, MemberPropertyError, TrussEditError};
 use crate::geometry::{Displacement, Force, Point};
+use crate::{BucklingAxis, BucklingSettings, DesignError, Material, Section};
+
+mod design;
+mod io;
+mod report;
+pub use report::SvgOptions;
 
 /// Internal representation of a truss joint.
 #[derive(Clone, Debug)]
@@ -19,6 +25,8 @@ struct Joint {
     load: Force,
     /// Solved displacement vector for the joint in metres.
     displacement: Displacement,
+    /// Support reaction after analysis in newtons.
+    reaction: Force,
 }
 
 impl Joint {
@@ -29,6 +37,7 @@ impl Joint {
             support: [false, false, false],
             load: Force::default(),
             displacement: Displacement::default(),
+            reaction: Force::default(),
         }
     }
 }
@@ -38,6 +47,12 @@ impl Joint {
 struct Member {
     /// Cross-sectional area in square metres.
     area: Option<f64>,
+    /// Material metadata for mass and interchange.
+    material: Option<Material>,
+    /// Cross-section for buckling and parameterized design.
+    section: Option<Section>,
+    /// Directional effective lengths and cross-section orientation.
+    buckling: BucklingSettings,
     /// Elastic modulus in pascals.
     elastic_modulus: Option<f64>,
     /// Optional yield strength in pascals.
@@ -55,6 +70,9 @@ impl Member {
     fn new() -> Self {
         Self {
             area: None,
+            material: None,
+            section: None,
+            buckling: BucklingSettings::default(),
             elastic_modulus: None,
             yield_strength: None,
             axial_force: 0.0,
@@ -70,12 +88,22 @@ impl Member {
 }
 
 /// Container for a pin-jointed truss model.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Truss {
     /// Underlying graph storage for joints and members.
     graph: Graph<Joint, Member>,
     /// Indicates whether the cached analysis results are current.
     analysis_valid: bool,
+    /// Gravity acceleration in m/s²; defaults to standard gravity along -Y.
+    gravity: [f64; 3],
+    /// Principal inertia convention for Euler buckling.
+    buckling_axis: BucklingAxis,
+}
+
+impl Default for Truss {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Truss {
@@ -93,6 +121,8 @@ impl Truss {
         Self {
             graph: Graph::new(),
             analysis_valid: false,
+            gravity: [0.0, -9.80665, 0.0],
+            buckling_axis: BucklingAxis::Weak,
         }
     }
 
@@ -133,6 +163,9 @@ impl Truss {
         if self.graph.node_weight(joint).is_none() {
             return Err(TrussEditError::UnknownJoint(joint));
         }
+        if !position.to_vector().iter().all(|x| x.is_finite()) {
+            return Err(DesignError("joint coordinates must be finite".into()).into());
+        }
         self.invalidate();
         if let Some(node) = self.graph.node_weight_mut(joint) {
             node.position = position;
@@ -143,6 +176,7 @@ impl Truss {
     }
 
     /// Remove a joint and all connected members from the truss.
+    /// Petgraph compacts storage: removal can change other joint/member indices.
     ///
     /// # Errors
     ///
@@ -165,7 +199,7 @@ impl Truss {
         self.graph.add_edge(start, end, Member::new())
     }
 
-    /// Remove a member from the truss.
+    /// Remove a member from the truss. The last member may take its index.
     ///
     /// # Errors
     ///
@@ -216,6 +250,9 @@ impl Truss {
         if self.graph.node_weight(joint).is_none() {
             return Err(TrussEditError::UnknownJoint(joint));
         }
+        if !load.to_vector().iter().all(|x| x.is_finite()) {
+            return Err(DesignError("joint load must be finite".into()).into());
+        }
         self.invalidate();
         if let Some(node) = self.graph.node_weight_mut(joint) {
             node.load = load;
@@ -259,12 +296,12 @@ impl Truss {
         if self.graph.edge_weight(member).is_none() {
             return Err(TrussEditError::UnknownMember(member));
         }
-        if area <= 0.0 {
+        if !area.is_finite() || area <= 0.0 {
             return Err(TrussEditError::InvalidMemberProperties(
                 MemberPropertyError::NonPositiveArea { member, area },
             ));
         }
-        if elastic_modulus <= 0.0 {
+        if !elastic_modulus.is_finite() || elastic_modulus <= 0.0 {
             return Err(TrussEditError::InvalidMemberProperties(
                 MemberPropertyError::NonPositiveElasticModulus {
                     member,
@@ -274,6 +311,8 @@ impl Truss {
         }
         self.invalidate();
         if let Some(edge) = self.graph.edge_weight_mut(member) {
+            edge.material = None;
+            edge.section = None;
             edge.area = Some(area);
             edge.elastic_modulus = Some(elastic_modulus);
         }
@@ -293,9 +332,13 @@ impl Truss {
         if self.graph.edge_weight(member).is_none() {
             return Err(TrussEditError::UnknownMember(member));
         }
+        crate::components::positive("yield strength", yield_strength)?;
         self.invalidate();
         if let Some(edge) = self.graph.edge_weight_mut(member) {
             edge.yield_strength = Some(yield_strength);
+            if let Some(material) = &mut edge.material {
+                material.yield_strength = yield_strength;
+            }
         }
         Ok(())
     }
@@ -303,6 +346,9 @@ impl Truss {
     /// Retrieve the displacement of a joint after analysis.
     #[must_use]
     pub fn joint_displacement(&self, joint: NodeIndex) -> Option<Displacement> {
+        if !self.analysis_valid {
+            return None;
+        }
         self.graph
             .node_weight(joint)
             .map(|joint| joint.displacement)
@@ -311,6 +357,9 @@ impl Truss {
     /// Retrieve the axial force in a member after analysis.
     #[must_use]
     pub fn member_axial_force(&self, member: EdgeIndex) -> Option<f64> {
+        if !self.analysis_valid {
+            return None;
+        }
         self.graph
             .edge_weight(member)
             .map(|member| member.axial_force)
@@ -319,12 +368,18 @@ impl Truss {
     /// Retrieve the axial stress in a member after analysis.
     #[must_use]
     pub fn member_stress(&self, member: EdgeIndex) -> Option<f64> {
+        if !self.analysis_valid {
+            return None;
+        }
         self.graph.edge_weight(member).map(|member| member.stress)
     }
 
     /// Retrieve the factor of safety against yielding for a member.
     #[must_use]
     pub fn member_factor_of_safety(&self, member: EdgeIndex) -> Option<f64> {
+        if !self.analysis_valid {
+            return None;
+        }
         self.graph
             .edge_weight(member)
             .and_then(|member| member.factor_of_safety)
@@ -336,17 +391,74 @@ impl Truss {
     ///
     /// Returns [`AnalysisError`] when the structure cannot be solved because of
     /// invalid member properties or insufficient constraints.
+    /// # Panics
+    /// Panics only if internal graph connectivity invariants are violated.
     pub fn evaluate(&mut self) -> Result<(), AnalysisError> {
         if self.analysis_valid {
             return Ok(());
         }
+        if self.graph.node_weights().any(|j| {
+            !j.position
+                .to_vector()
+                .iter()
+                .chain(j.load.to_vector().iter())
+                .all(|v| v.is_finite())
+        }) {
+            return Err(AnalysisError::NonFinite);
+        }
         let index_map = self.node_index_map();
         let stiffness = self.build_stiffness_matrix(&index_map)?;
-        let load = self.build_load_vector(&index_map);
+        for id in self.members() {
+            let m = &self.graph[id];
+            if let Some(section) = &m.section {
+                self.buckling_directions(id, m.buckling)?;
+                let length = self.member_length(id).expect("valid member");
+                let (i1, i2) = section.principal_inertias();
+                for (inertia, factor) in [i1, i2]
+                    .into_iter()
+                    .zip(m.buckling.effective_length_factors)
+                {
+                    let effective_length = length * factor;
+                    crate::components::positive("effective length", effective_length)?;
+                    let critical = std::f64::consts::PI.powi(2)
+                        * m.elastic_modulus.expect("validated stiffness")
+                        * inertia
+                        / effective_length.powi(2);
+                    crate::components::positive("Euler critical load", critical)?;
+                }
+            }
+        }
+        let load = self.build_load_vector(&index_map)?;
+        if !stiffness.iter().chain(load.iter()).all(|x| x.is_finite()) {
+            return Err(AnalysisError::NonFinite);
+        }
         let free_dofs = self.collect_free_dofs(&index_map);
         let displacements = Self::solve_displacements(&stiffness, &load, &free_dofs)?;
+        let reactions = &stiffness * &displacements - &load;
+        if !reactions.iter().all(|x| x.is_finite()) {
+            return Err(AnalysisError::NonFinite);
+        }
         self.store_joint_displacements(&index_map, &displacements);
+        for node in self.graph.node_indices() {
+            let base = index_map[&node] * 3;
+            let j = &mut self.graph[node];
+            let r = std::array::from_fn::<_, 3, _>(|axis| {
+                if j.support[axis] {
+                    reactions[base + axis]
+                } else {
+                    0.0
+                }
+            });
+            j.reaction = Force::new(r[0], r[1], r[2]);
+        }
         self.update_member_forces(&index_map, &displacements);
+        if self
+            .graph
+            .edge_weights()
+            .any(|m| !m.axial_force.is_finite() || !m.stress.is_finite())
+        {
+            return Err(AnalysisError::NonFinite);
+        }
         self.analysis_valid = true;
         Ok(())
     }
@@ -356,6 +468,7 @@ impl Truss {
         if self.analysis_valid {
             for joint in self.graph.node_weights_mut() {
                 joint.displacement = Displacement::default();
+                joint.reaction = Force::default();
             }
             for member in self.graph.edge_weights_mut() {
                 member.axial_force = 0.0;
@@ -390,13 +503,13 @@ impl Truss {
                 .properties()
                 .ok_or(AnalysisError::MissingProperties(edge))?;
             let (area, elastic_modulus) = properties;
-            if area <= 0.0 {
+            if !area.is_finite() || area <= 0.0 {
                 return Err(AnalysisError::InvalidMemberProperties {
                     member: edge,
                     source: MemberPropertyError::NonPositiveArea { member: edge, area },
                 });
             }
-            if elastic_modulus <= 0.0 {
+            if !elastic_modulus.is_finite() || elastic_modulus <= 0.0 {
                 return Err(AnalysisError::InvalidMemberProperties {
                     member: edge,
                     source: MemberPropertyError::NonPositiveElasticModulus {
@@ -407,6 +520,9 @@ impl Truss {
             }
             let delta = end_joint.position.to_vector() - start_joint.position.to_vector();
             let length = delta.norm();
+            if !length.is_finite() {
+                return Err(AnalysisError::NonFinite);
+            }
             if length == 0.0 {
                 return Err(AnalysisError::ZeroLengthMember(edge));
             }
@@ -478,7 +594,10 @@ impl Truss {
     }
 
     /// Assemble the global nodal load vector.
-    fn build_load_vector(&self, index_map: &HashMap<NodeIndex, usize>) -> DVector<f64> {
+    fn build_load_vector(
+        &self,
+        index_map: &HashMap<NodeIndex, usize>,
+    ) -> Result<DVector<f64>, AnalysisError> {
         let dof = self.joint_count() * 3;
         let mut load = DVector::zeros(dof);
         for node in self.graph.node_indices() {
@@ -488,7 +607,20 @@ impl Truss {
             load[base + 1] = joint.load.y;
             load[base + 2] = joint.load.z;
         }
-        load
+        if self.gravity.iter().any(|g| *g != 0.0) {
+            for edge in self.graph.edge_indices() {
+                let mass = self
+                    .member_mass(edge)
+                    .ok_or(AnalysisError::MissingDensity(edge))?;
+                let (start, end) = self.graph.edge_endpoints(edge).expect("valid edge");
+                for node in [start, end] {
+                    for axis in 0..3 {
+                        load[index_map[&node] * 3 + axis] += mass * 0.5 * self.gravity[axis];
+                    }
+                }
+            }
+        }
+        Ok(load)
     }
 
     /// Determine the indices corresponding to unconstrained degrees of freedom.
@@ -529,6 +661,9 @@ impl Truss {
             .lu()
             .solve(&f_f)
             .ok_or(AnalysisError::SingularStiffness)?;
+        if !solution.iter().all(|v| v.is_finite()) {
+            return Err(AnalysisError::NonFinite);
+        }
         for (idx, &dof) in free_dofs.iter().enumerate() {
             displacements[dof] = solution[idx];
         }
@@ -627,6 +762,7 @@ mod tests {
     #[test]
     fn joint_mutators_return_error_for_unknown_indices() {
         let mut truss = Truss::new();
+        truss.set_gravity([0.0; 3]).unwrap(); // Closed-form cases omit self-weight.
         let stale_joint = truss.add_joint(point(0.0, 0.0, 0.0));
         truss
             .remove_joint(stale_joint)
@@ -672,6 +808,7 @@ mod tests {
     #[test]
     fn member_mutators_return_error_for_unknown_indices() {
         let mut truss = Truss::new();
+        truss.set_gravity([0.0; 3]).unwrap(); // Closed-form cases omit self-weight.
         let a = truss.add_joint(point(0.0, 0.0, 0.0));
         let b = truss.add_joint(point(1.0, 0.0, 0.0));
         let stale_member = truss.add_member(a, b);
@@ -705,6 +842,7 @@ mod tests {
     #[test]
     fn invalid_member_properties_are_rejected() {
         let mut truss = Truss::new();
+        truss.set_gravity([0.0; 3]).unwrap(); // Closed-form cases omit self-weight.
         let a = truss.add_joint(point(0.0, 0.0, 0.0));
         let b = truss.add_joint(point(1.0, 0.0, 0.0));
         let member = truss.add_member(a, b);
@@ -731,6 +869,7 @@ mod tests {
     #[test]
     fn analysis_requires_member_properties() {
         let mut truss = Truss::new();
+        truss.set_gravity([0.0; 3]).unwrap(); // Closed-form cases omit self-weight.
         let a = truss.add_joint(point(0.0, 0.0, 0.0));
         let b = truss.add_joint(point(1.0, 0.0, 0.0));
         let member = truss.add_member(a, b);
@@ -742,6 +881,7 @@ mod tests {
     #[test]
     fn zero_length_member_is_rejected() {
         let mut truss = Truss::new();
+        truss.set_gravity([0.0; 3]).unwrap(); // Closed-form cases omit self-weight.
         let a = truss.add_joint(point(0.0, 0.0, 0.0));
         let b = truss.add_joint(point(0.0, 0.0, 0.0));
         let member = truss.add_member(a, b);
@@ -756,6 +896,7 @@ mod tests {
     #[test]
     fn cantilever_analysis_matches_expected_displacements() {
         let mut truss = Truss::new();
+        truss.set_gravity([0.0; 3]).unwrap(); // Closed-form cases omit self-weight.
         let support = truss.add_joint(point(0.0, 0.0, 0.0));
         truss
             .set_support(support, [true, true, true])
@@ -794,6 +935,7 @@ mod tests {
     #[test]
     fn factor_of_safety_is_reported_when_yield_strength_present() {
         let mut truss = Truss::new();
+        truss.set_gravity([0.0; 3]).unwrap(); // Closed-form cases omit self-weight.
         let joint_a = truss.add_joint(point(0.0, 0.0, 0.0));
         let joint_b = truss.add_joint(point(1.0, 0.0, 0.0));
         truss

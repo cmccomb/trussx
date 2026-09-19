@@ -31,6 +31,7 @@ impl Default for CantileverProperties {
 
 fn build_cantilever_truss() -> (Truss, CantileverGeometry) {
     let mut truss = Truss::new();
+    truss.set_gravity([0.0; 3]).expect("finite gravity"); // Applied-load-only example.
     let fixed_joint = truss.add_joint(point(0.0, 0.0, 0.0));
     let loaded_joint = truss.add_joint(point(1.0, 0.0, 0.0));
     let member = truss.add_member(fixed_joint, loaded_joint);

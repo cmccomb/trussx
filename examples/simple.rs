@@ -3,6 +3,7 @@ use trussx::{force, point, Truss};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Create a simple truss with two joints and one member
     let mut truss = Truss::new();
+    truss.set_gravity([0.0; 3]).expect("finite gravity"); // Applied-load-only example.
 
     // Define joints
     let a = truss.add_joint(point(0.0, 0.0, 0.0));

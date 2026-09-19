@@ -1,9 +1,10 @@
 [package]
 name = "trussx"
-version = "0.2.0"
+version = "0.3.0"
 authors = ["Chris McComb <ccmcc2012@gmail.com>"]
 description = "Utilities for designing and analyzing truss structures"
 edition = "2021"
+rust-version = "1.87"
 readme = "README.md"
 repository = "https://github.com/cmccomb/trussx"
 homepage = "https://github.com/cmccomb/trussx"
@@ -11,11 +12,26 @@ documentation = "https://docs.rs/trussx"
 license = "MIT"
 keywords = ["truss", "structural-analysis", "engineering"]
 categories = ["mathematics", "science", "simulation"]
+include = [
+  "src/**",
+  "examples/**",
+  "tests/**",
+  "scripts/generate_trussme_fixtures.py",
+  "scripts/check-release.sh",
+  "Cargo.toml",
+  "README.md",
+  "LICENSE",
+  "CHANGELOG.md",
+  "RELEASING.md",
+  "PARITY.md",
+]
 
 [dependencies]
 petgraph = "0.8.3"
 nalgebra = { version = "0.34.1", features = ["std"] }
 thiserror = "2.0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [dev-dependencies]
 approx = "0.5"
