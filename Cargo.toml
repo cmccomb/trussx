@@ -1,6 +1,6 @@
 [package]
 name = "trussx"
-version = "0.3.0"
+version = "0.3.1"
 authors = ["Chris McComb <ccmcc2012@gmail.com>"]
 description = "Utilities for designing and analyzing truss structures"
 edition = "2021"
@@ -27,6 +27,7 @@ include = [
 ]
 
 [dependencies]
+framex = "0.1.0"
 petgraph = "0.8.3"
 nalgebra = { version = "0.34.1", features = ["std"] }
 thiserror = "2.0.17"
@@ -34,4 +35,5 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
+trussx-previous = { package = "trussx", version = "=0.3.0" }
 approx = "0.5"

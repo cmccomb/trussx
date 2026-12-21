@@ -73,7 +73,8 @@ directions. Different K values represent caller-supplied bracing/end-condition
 assumptions; they do not insert braces, their mass, or stiffness into the model.
 Planar nodal restraints do not automatically suppress out-of-plane member buckling.
 
-This is a small-displacement axial solver with Euler member capacity checks. It
+Analysis uses the `framex` spatial bar solver for small displacements.
+Trussx computes self-weight, stresses, and Euler member capacity checks. It
 does not solve a geometric-stiffness eigenproblem or model local/torsional buckling,
 imperfections, nonlinear response, or post-buckling deformation. SVG direction
 marks indicate capacity directions, not eigenmode shapes.

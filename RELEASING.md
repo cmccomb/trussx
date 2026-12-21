@@ -2,9 +2,9 @@
 
 ## Release series
 
-Version **0.3.0** follows **0.2.0**. It changes
-default self-weight and result/error behavior, so it intentionally starts a new
-pre-1.0 compatibility series. Minimum supported Rust: **1.87**.
+The **0.3.x** series uses self-weight by default and makes analysis results
+available after a successful solve. Version **0.3.1** uses the framex backend.
+Minimum supported Rust: **1.87**.
 
 Preparation is separate from publication. A dry run packages and verifies the
 crate without uploading it. This checkout may contain an uncommitted candidate;
@@ -38,7 +38,7 @@ test a consumer against the extracted package rather than only the source tree.
 
 Perform these steps only when the release/push/publication actions are authorized:
 
-1. Confirm `0.3.0` is still unused on crates.io. Review the changelog and migration
+1. Confirm the candidate version is still unused on crates.io. Review the changelog and migration
    notes, and set the actual release date.
 2. Commit the reviewed changes and deliver them to the release branch/main under
    the normal review process. Require GitHub CI to pass for that exact commit.
@@ -47,9 +47,9 @@ Perform these steps only when the release/push/publication actions are authorize
    tokens into shell history, repository files, logs, or release artifacts.
 5. Run `cargo publish --locked`. This is the actual upload and is not part of
    preparation. Do not use `--allow-dirty` for the real upload.
-6. Verify crates.io reports `0.3.0`, then test a fresh consumer using the registry
-   dependency `trussx = "=0.3.0"` with no path override. Verify docs.rs separately.
-7. Tag the exact published source commit `v0.3.0`, push the tag, and publish release
+6. Verify crates.io reports the new version, then test a fresh consumer using the registry
+   dependency an exact version requirement with no path override. Verify docs.rs separately.
+7. Tag the exact published source commit with the matching `vX.Y.Z` tag, push the tag, and publish release
    notes through the authorized GitHub release process. Record registry URLs and
    the published artifact checksum.
 

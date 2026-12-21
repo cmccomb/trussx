@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1 — 2026-12-21
+
+- Use the `framex` spatial axial-bar solver for both planar and spatial
+  trusses through the existing `Truss::evaluate` API.
+- Retain trussx model validation, lumped self-weight, stress and yielding
+  checks, directional Euler checks, and optimization constraints.
+- Verify the backend against the published trussx 0.3.0 and the pinned
+  TrussMe fixtures. The solver detects mechanisms using a scaled
+  stiffness factorization.
+
 ## 0.3.0 — 2026-09-19
 
 Trussx now supports a complete material/section-based truss design workflow,
