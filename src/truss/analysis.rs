@@ -9,6 +9,7 @@ use crate::geometry::{Displacement, Force};
 use super::Truss;
 
 impl Truss {
+    /// Solve the translated bar model and copy its results into the truss graph.
     pub(super) fn evaluate_frame(&mut self) -> Result<(), AnalysisError> {
         if self.graph.node_count() == 0 {
             return Ok(());
@@ -24,11 +25,13 @@ impl Truss {
             if !load.iter().all(|value| value.is_finite()) {
                 return Err(AnalysisError::NonFinite);
             }
-            let node = frame.add_joint(position).map_err(solver_error)?;
+            let node = frame
+                .add_joint(position)
+                .map_err(|error| solver_error(&error))?;
             let [x, y, z] = joint.support;
             frame
                 .set_support(node, [x, y, z, false, false, false])
-                .map_err(solver_error)?;
+                .map_err(|error| solver_error(&error))?;
             nodes.push(node);
             loads.push(load);
         }
@@ -39,7 +42,7 @@ impl Truss {
             let (area, modulus) = self.analysis_properties(edge)?;
             let bar = frame
                 .add_bar(nodes[start.index()], nodes[end.index()], modulus, area)
-                .map_err(solver_error)?;
+                .map_err(|error| solver_error(&error))?;
             bars.push((edge, bar, area));
         }
 
@@ -48,9 +51,9 @@ impl Truss {
         for (node, [x, y, z]) in nodes.iter().copied().zip(loads) {
             frame
                 .set_load(node, [x, y, z, 0.0, 0.0, 0.0])
-                .map_err(solver_error)?;
+                .map_err(|error| solver_error(&error))?;
         }
-        frame.evaluate().map_err(solver_error)?;
+        frame.evaluate().map_err(|error| solver_error(&error))?;
 
         for (joint, node) in self.graph.node_weights_mut().zip(nodes) {
             let [x, y, z, ..] = frame
@@ -82,6 +85,7 @@ impl Truss {
         Ok(())
     }
 
+    /// Validate axial properties and geometry using the original member ID.
     fn analysis_properties(&self, edge: EdgeIndex) -> Result<(f64, f64), AnalysisError> {
         let (area, elastic_modulus) = self.graph[edge]
             .properties()
@@ -112,6 +116,7 @@ impl Truss {
         Ok((area, elastic_modulus))
     }
 
+    /// Validate the directional Euler checks before publishing any results.
     fn validate_buckling(&self) -> Result<(), AnalysisError> {
         for id in self.members() {
             let member = &self.graph[id];
@@ -136,8 +141,9 @@ impl Truss {
         Ok(())
     }
 
+    /// Lump each member's weight equally onto its two endpoints.
     fn add_self_weight(&self, loads: &mut [[f64; 3]]) -> Result<(), AnalysisError> {
-        if self.gravity == [0.0; 3] {
+        if self.gravity.iter().all(|&value| value == 0.0) {
             return Ok(());
         }
         for edge in self.graph.edge_indices() {
@@ -156,7 +162,8 @@ impl Truss {
     }
 }
 
-fn solver_error(error: FrameError) -> AnalysisError {
+/// Map backend failures to the existing truss analysis error variants.
+fn solver_error(error: &FrameError) -> AnalysisError {
     match error {
         FrameError::Unstable => AnalysisError::SingularStiffness,
         // Model-specific geometry and material errors are checked above, using
