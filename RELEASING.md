@@ -38,8 +38,8 @@ test a consumer against the extracted package rather than only the source tree.
 
 Perform these steps only when the release/push/publication actions are authorized:
 
-1. Confirm the candidate version is still unused on crates.io. Review the changelog and migration
-   notes, and set the actual release date.
+1. Confirm the candidate version is still unused on crates.io. Review the
+   changelog and migration notes, and set the actual release date.
 2. Commit the reviewed changes and deliver them to the release branch/main under
    the normal review process. Require GitHub CI to pass for that exact commit.
 3. From a clean checkout of that commit, rerun `./scripts/check-release.sh`.
@@ -47,11 +47,10 @@ Perform these steps only when the release/push/publication actions are authorize
    tokens into shell history, repository files, logs, or release artifacts.
 5. Run `cargo publish --locked`. This is the actual upload and is not part of
    preparation. Do not use `--allow-dirty` for the real upload.
-6. Verify crates.io reports the new version, then test a fresh consumer using the registry
-   dependency an exact version requirement with no path override. Verify docs.rs separately.
-7. Tag the exact published source commit with the matching `vX.Y.Z` tag, push the tag, and publish release
-   notes through the authorized GitHub release process. Record registry URLs and
-   the published artifact checksum.
+6. Verify crates.io reports the new version. Test a fresh consumer that
+   pins that exact version from the registry. Verify docs.rs separately.
+7. Apply the matching `vX.Y.Z` tag to the published commit and push the tag.
+   Publish the GitHub release notes with the registry URL and artifact checksum.
 
 There is no automatic publish-on-tag workflow in this repository. Versions on
 crates.io cannot be overwritten; a failed post-publication validation requires a
