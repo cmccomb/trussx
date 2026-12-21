@@ -2,12 +2,12 @@
 
 Reference: `cmccomb/TrussMe` commit `52106383eb91cc8c29d6955bbeed440bdf6c2708`.
 Rust starting point: `3d738a13a632b3a3ba221c870f4560238c83b288`.
-This documents trussx 0.3.0 against the pinned TrussMe 0.1 reference.
+This documents the trussx 0.3 series against the pinned TrussMe 0.1 reference.
 References to Python behavior below describe that historical version.
 
 | Workflow | Rust implementation | Relationship to Python |
 |---|---|---|
-| 3D linear axial analysis | Existing stiffness solver, finite-input validation | Shared numerical fixtures |
+| 3D linear axial analysis | framex spatial axial solver, finite-input validation | Shared numerical fixtures |
 | Joint/support/load construction | Pinned, roller, slotted, planar helpers and typed axes | Analogous API |
 | Materials | Seven source-attributed records, custom materials | Same nominal reference values |
 | Sections | Pipe, Bar, Square, Box, Custom | Same geometry; both principal inertias exposed |
@@ -32,6 +32,12 @@ self-weight. `tests/parity.rs` checks mass, displacements, member forces, yieldi
 buckling in compatibility mode, and support reactions corrected to `K u - f`.
 Numerical comparison tolerances are `1e-9` relative and `1e-8` absolute. The fixture
 records NumPy/SciPy versions and the source commit.
+
+The backend parity test also runs the seven fixtures on the published
+trussx 0.3.0 and the framex-backed implementation with standard gravity,
+an oblique gravity vector, and gravity disabled. It compares displacements,
+reactions, signed member forces, stresses, both Euler critical loads,
+and design constraint residuals.
 
 Regenerate with an explicit reference checkout and its Python dependencies:
 

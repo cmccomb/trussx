@@ -70,3 +70,104 @@ fn original_python_trs_file_matches_its_reference_results() {
     close(truss.deflection().unwrap(), &expected["deflection"]);
     close(truss.fos_buckling().unwrap(), &expected["fos_buckling"]);
 }
+
+fn close_to_previous(actual: f64, previous: f64) {
+    if previous.is_infinite() {
+        assert_eq!(actual, previous);
+    } else {
+        assert_relative_eq!(actual, previous, max_relative = 1e-9, epsilon = 1e-8);
+    }
+}
+
+#[test]
+fn framex_matches_published_trussx_for_planar_and_spatial_models() {
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/trussme.json")).unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        for gravity in [[0.0, -9.80665, 0.0], [1.0, -8.0, 3.0], [0.0; 3]] {
+            eprintln!("Backend parity: {} with gravity {gravity:?}", case["name"]);
+            let json = case["model"].to_string();
+            let mut current = Truss::from_json(&json).unwrap();
+            let mut previous = trussx_previous::Truss::from_json(&json).unwrap();
+            current.set_gravity(gravity).unwrap();
+            previous.set_gravity(gravity).unwrap();
+            current.evaluate().unwrap();
+            previous.evaluate().unwrap();
+
+            for (actual, reference) in current.joints().zip(previous.joints()) {
+                let actual_u = current.joint_displacement(actual).unwrap().to_vector();
+                let reference_u = previous.joint_displacement(reference).unwrap().to_vector();
+                let actual_r = current.joint_reaction(actual).unwrap().to_vector();
+                let reference_r = previous.joint_reaction(reference).unwrap().to_vector();
+                for axis in 0..3 {
+                    close_to_previous(actual_u[axis], reference_u[axis]);
+                    close_to_previous(actual_r[axis], reference_r[axis]);
+                }
+            }
+            for (actual, reference) in current.members().zip(previous.members()) {
+                close_to_previous(
+                    current.member_axial_force(actual).unwrap(),
+                    previous.member_axial_force(reference).unwrap(),
+                );
+                close_to_previous(
+                    current.member_stress(actual).unwrap(),
+                    previous.member_stress(reference).unwrap(),
+                );
+                let modes = current.member_buckling_modes(actual).unwrap();
+                let reference_modes = previous.member_buckling_modes(reference).unwrap();
+                for (mode, reference) in modes.into_iter().zip(reference_modes) {
+                    close_to_previous(mode.critical_load, reference.critical_load);
+                    close_to_previous(mode.effective_length, reference.effective_length);
+                    assert_eq!(mode.direction, reference.direction);
+                }
+            }
+
+            let goals = trussx::Goals {
+                minimum_fos_buckling: 1.5,
+                minimum_fos_yielding: 2.0,
+                maximum_deflection: 0.01,
+                maximum_mass: 100.0,
+            }
+            .evaluate(&current)
+            .unwrap();
+            let reference = trussx_previous::Goals {
+                minimum_fos_buckling: 1.5,
+                minimum_fos_yielding: 2.0,
+                maximum_deflection: 0.01,
+                maximum_mass: 100.0,
+            }
+            .evaluate(&previous)
+            .unwrap();
+            close_to_previous(goals.mass, reference.mass);
+            close_to_previous(goals.deflection, reference.deflection);
+            assert_eq!(goals.is_feasible(), reference.is_feasible());
+            assert_eq!(goals.constraints.len(), reference.constraints.len());
+            for (constraint, reference) in goals.constraints.into_iter().zip(reference.constraints)
+            {
+                close_to_previous(constraint, reference);
+            }
+        }
+    }
+}
+
+#[test]
+fn framex_backend_preserves_empty_and_unstable_model_results() {
+    use trussx::{force, point, AnalysisError, Axis};
+
+    let mut empty = Truss::new();
+    empty.evaluate().unwrap();
+    assert_eq!(empty.joint_count(), 0);
+
+    let mut truss = Truss::new();
+    let fixed = truss.add_pinned_joint(point(0.0, 0.0, 0.0));
+    let free = truss.add_joint(point(1.0, 0.0, 0.0));
+    let bar = truss.add_default_member(fixed, free).unwrap();
+    truss.set_load(free, force(1_000.0, 0.0, 0.0)).unwrap();
+    assert_eq!(truss.evaluate(), Err(AnalysisError::SingularStiffness));
+    assert!(truss.joint_displacement(free).is_none());
+    assert!(truss.member_axial_force(bar).is_none());
+
+    truss.set_support(free, [false, true, true]).unwrap();
+    truss.add_out_of_plane_support(Axis::Z);
+    truss.evaluate().unwrap();
+    close_to_previous(truss.member_axial_force(bar).unwrap(), 1_000.0);
+}
