@@ -20,6 +20,7 @@ include = [
   "scripts/check-release.sh",
   "Cargo.toml",
   "README.md",
+  "GUIDE.md",
   "LICENSE",
   "CHANGELOG.md",
   "RELEASING.md",
