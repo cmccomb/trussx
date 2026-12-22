@@ -3,7 +3,7 @@
 ## Release series
 
 The **0.3.x** series uses self-weight by default and makes analysis results
-available after a successful solve. Version **0.3.1** uses the framex backend.
+available after a successful solve. Starting in **0.3.1**, it uses the framex backend.
 Minimum supported Rust: **1.87**.
 
 Preparation is separate from publication. A dry run packages and verifies the

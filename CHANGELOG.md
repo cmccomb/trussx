@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2 — 2026-12-22
+
+- Match the engx family README layout and ship the expanded usage guide.
+- Test the README quick start as crate documentation.
+- Use the published framex 0.1.1 backend.
+
 ## 0.3.1 — 2026-12-21
 
 - Use the `framex` spatial axial-bar solver for both planar and spatial
