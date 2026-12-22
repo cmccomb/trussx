@@ -2,8 +2,7 @@
 #![warn(clippy::pedantic)]
 #![warn(missing_docs)]
 #![warn(clippy::missing_docs_in_private_items)]
-
-//! Tools for building and analysing simple pin-jointed truss structures.
+#![doc = include_str!("../README.md")]
 
 mod components;
 mod errors;
