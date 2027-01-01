@@ -48,6 +48,10 @@ Default members use A36 steel pipe. Standard gravity acts along global −Y.
 - Import and export JSON or `.trs`. Generate Markdown design reports or SVG
   projections with deformed geometry, force colors, and buckling directions.
 
+## Cookbook
+
+[Shortening of a compressed bar](COOKBOOK.md) with a runnable example and reference results.
+
 ## Examples
 
 Run the design workflow or inspect the governing buckling direction from a
