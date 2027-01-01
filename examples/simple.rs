@@ -22,9 +22,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     truss.evaluate()?;
 
     // Retrieve and print the displacement at joint B
-    if let Some(displacement) = truss.joint_displacement(b) {
-        println!("ux = {:.3e} m", displacement.x);
-    }
+    let displacement = truss.joint_displacement(b).expect("solved bar");
+    let expected = -1_000.0 * 1.0 / (200.0e9 * 0.01);
+    assert!((displacement.x - expected).abs() < 1e-12);
+    println!("ux = {:.3e} m", displacement.x);
 
     // All done
     Ok(())

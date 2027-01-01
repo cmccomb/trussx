@@ -21,6 +21,7 @@ include = [
   "Cargo.toml",
   "README.md",
   "GUIDE.md",
+  "COOKBOOK.md",
   "LICENSE",
   "CHANGELOG.md",
   "RELEASING.md",
